@@ -1,27 +1,61 @@
 package org.example;
 
-import java.lang.foreign.Arena;
-import java.lang.foreign.FunctionDescriptor;
-import java.lang.foreign.Linker;
-import java.lang.foreign.SymbolLookup;
-import java.nio.file.Path;
-
-import static java.lang.foreign.ValueLayout.*;
-
 public class Main {
-    public static void main(String[] args) throws Throwable {
-        Path path = Path.of(System.getProperty("example.library"));
-        System.out.println("Тестовая библиотека: " + path);
 
-        try (var arena = Arena.ofConfined()) {
-            var library = SymbolLookup.libraryLookup(path, arena);
-            var address = library.find("calculate").orElseThrow();
+    interface ExampleLibrary {
+        double calculate(int a, double b, float c);
 
-            var signature = FunctionDescriptor.of(JAVA_DOUBLE, JAVA_INT, JAVA_DOUBLE, JAVA_FLOAT);
-            var calculate = Linker.nativeLinker().downcallHandle(address, signature);
+        long identity64(long value);
 
-            double result = (double) calculate.invokeExact(2, 3.5, 4.0f);
-            System.out.println("calculate(2, 3.5, 4.0f) = " + result);
+        float half(float value);
+
+        void store_value(int value);
+
+        int read_value();
+
+        @NativeName("calculate")
+        double renamedCalculate(int a, double b, float c);
+    }
+
+    interface StandardLibrary {
+        int abs(int value);
+
+        int getpid();
+    }
+
+    static void main() {
+        String libraryPath = System.getProperty("example.library");
+        if (libraryPath == null || libraryPath.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Set -Dexample.library=<library path> or use ./gradlew run"
+            );
         }
+        ExampleLibrary library = Native.load(libraryPath, ExampleLibrary.class);
+        System.out.println(
+                "calculate(2, 3.5, 4.0f) = "
+                        + library.calculate(2, 3.5, 4.0f)
+        );
+        System.out.println(
+                "renamedCalculate(2, 3.5, 4.0f) = "
+                        + library.renamedCalculate(2, 3.5, 4.0f)
+        );
+        System.out.println(
+                "identity64(5_000_000_000L) = "
+                        + library.identity64(5_000_000_000L)
+        );
+        System.out.println(
+                "half(-2.5f) = " + library.half(-2.5f)
+        );
+        library.store_value(42);
+        System.out.println(
+                "storeValue(42); readValue() = " + library.read_value()
+        );
+
+        String systemLibrary = System.getProperty("os.name").startsWith("Mac")
+                ? "/usr/lib/libSystem.B.dylib" : "libc.so.6";
+        var standard = Native.load(systemLibrary, StandardLibrary.class);
+        System.out.println(
+                "getpid() = " + standard.getpid()
+        );
     }
 }
